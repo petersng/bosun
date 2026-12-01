@@ -1,0 +1,24 @@
+━━ email-notifications  ·  waiting  ·  stale 0s ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+acme  ⑂ email-notifications  you/email-notifications*
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    WORKSPACE      WORKTREE                         BRANCH               STATUS           PR                            
+>   acme           email-notifications              you/email-notific... waiting          #41 💬 2 ◷ 3                  
+    backend        index-perf                       index-perf           running          #12 ✔ ready                   
+    acme           socket reconnect                 you/reconnect-bug    idle 11m         -                             
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+bosun  3 tasks  ·  1 waiting, 1 running, 1 idle
+enter attach   d diff   x remove   n new task   / filter   w next waiting   a next flagged   tab expand   ? more

@@ -1,0 +1,29 @@
+version: "2"
+
+linters:
+  default: standard
+  settings:
+    errcheck:
+      # Best-effort terminal and log writes and cleanup, where there is nothing
+      # useful to do with the error. File closes are checked; a read-only or
+      # best-effort close says so with a nolint comment.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (net.Conn).Close
+        - (net.Listener).Close
+        - (*mime/multipart.Part).Close
+        - os.Remove
+        - os.RemoveAll
+        - syscall.Close
+        - github.com/charmbracelet/x/term.Restore
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+
+formatters:
+  enable:
+    - gofmt

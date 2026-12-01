@@ -1,0 +1,200 @@
+# Example Bosun config. Copy it to ~/.config/bosun/config.toml (or
+# $XDG_CONFIG_HOME/bosun/config.toml) and uncomment what you want to change.
+# Every commented setting shows its default unless it says otherwise, so an
+# untouched copy behaves exactly like an empty file. docs/configuration.md
+# explains each one.
+#
+# TOML puts every setting below a [table] header inside that table, so plain
+# settings come first and the tables ([[repo]], [pr], [keys.*], [agent.*])
+# all sit at the end. Keep yours in that order too.
+
+# ---------------------------------------------------------------------------
+# Repo discovery
+# ---------------------------------------------------------------------------
+
+# Walk these directories for git repos, each usable by its directory name as
+# a single-repo task. scan_depth is how many levels deep to look, and
+# scan_ignore names directories to skip. The values shown are examples.
+# scan_roots  = ["~/code"]
+# scan_depth  = 2
+# scan_ignore = ["node_modules", "vendor"]
+
+# ---------------------------------------------------------------------------
+# Tasks
+# ---------------------------------------------------------------------------
+
+# Prefix for every task's branch, such as "you/". Empty uses the bare slug.
+# branch_prefix = ""
+# default_agent = "claude"
+# default_base  = "main"
+# Fetch the base from the remote before branching, as `bosun new --fetch` does.
+# fetch_before_create = false
+# worktree_root = "~/.bosun/worktrees"
+# How long one setup command may run. Unset means no limit; 5m is an example.
+# setup_timeout = "5m"
+# How a task with no name of your own is labeled. Every mode but false starts
+# from the agent's terminal title, or the prompt until the agent sets one.
+#   "follow"  also relabels when the session clearly moves on to new work
+#   "suggest" only suggests a new name then, never renaming
+#   "title"   never checks the topic
+#   false     shows the slug
+# A name you give a task (N, or Alt-n while attached) is never replaced.
+# auto_name = "follow"
+# How often a task's topic may be checked, on its agent's label_model.
+# topic_interval = "30m"
+
+# ---------------------------------------------------------------------------
+# Dashboard
+# ---------------------------------------------------------------------------
+
+# poll_interval = "2s"
+# git_interval  = "10s"
+# How long an unchanged screen reads as running before it turns idle.
+# idle_after = "30s"
+
+# preview_ratio    = 0.6
+# preview_min_rows = 6
+# list_min_rows    = 5
+# preview_max_fps  = 30
+
+# Selected row fill: an ANSI code 0-255, "#rgb", "#rrggbb", or "none".
+# selected_row_color = "54"
+
+# What the files popup's e key opens a file with. Unset falls back to
+# $VISUAL, then $EDITOR, then vi; nvim is an example.
+# editor = "nvim"
+
+# ---------------------------------------------------------------------------
+# Pull request status and notifications
+# ---------------------------------------------------------------------------
+
+# pr_status   = true
+# pr_interval = "10s"
+
+# notify          = true
+# notify_cooldown = "5s"
+# Your own notifier, run on every agent bell. Unset by default.
+# notify_command = ["~/bin/bosun-notify", "{slug}", "{reason}"]
+
+# ---------------------------------------------------------------------------
+# Keys bound while attached to a task (tmux notation)
+# ---------------------------------------------------------------------------
+
+# Each takes one key or a list, and a list binds every key in it. That helps
+# on a phone keyboard, where ] and \ sit behind symbol layers: add an Alt
+# letter beside the default, as in ["C-]", "M-q"]. Every key but detach_key
+# may be [] to leave it unbound.
+# detach_key   = "C-]"
+# terminal_key = "C-\\"
+# next_key     = "M-."
+# prev_key     = "M-,"
+# pr_key       = "M-g"
+# rename_key   = "M-n"
+# files_key    = "M-e"
+# lazygit_key  = "M-l"
+# upload_key   = "M-u"
+# act_key      = "M-a"
+# help_key     = "M-?"
+# flag_key     = "M-x"
+# pr_refresh_key = "M-r"
+
+# How the actions popup merges a pull request: "squash", "merge" or "rebase".
+# merge_method = "squash"
+
+# Popup sizes as percentages of the terminal. Each opens full screen on a
+# terminal narrower than its *_full_below columns, 0 never.
+# terminal_width      = 90
+# terminal_height     = 90
+# terminal_full_below = 100
+# files_width         = 90
+# files_height        = 90
+# files_full_below    = 100
+# lazygit_width       = 90
+# lazygit_height      = 90
+# lazygit_full_below  = 100
+
+# tmux_socket = "bosun"
+
+# The laptop side of the SSH forward to the upload server, used to spell each
+# task's upload link. Change the port if your LocalForward uses another.
+# upload_url_base = "http://localhost:7780"
+
+# ---------------------------------------------------------------------------
+# Repos and workspaces (examples)
+# ---------------------------------------------------------------------------
+
+# Declaring a repo lets it join a workspace, run setup commands and copy files
+# into each new worktree, and honors its checked-in .bosun.toml. With no setup
+# set, a declared repo installs from its lockfile (npm ci, uv sync, ...); an
+# empty setup list turns that off. Discovered repos run no setup.
+# [[repo]]
+# name  = "api"
+# path  = "~/code/api"
+# setup = ["npm ci"]
+# copy  = [".env"]
+
+# [[repo]]
+# name = "web"
+# path = "~/code/web"
+
+# A workspace creates one task across several repos. primary names the repo
+# whose worktree the agent starts in.
+# [[workspace]]
+# name    = "shop"
+# repos   = ["api", "web"]
+# primary = "api"
+
+# ---------------------------------------------------------------------------
+# bosun pr (examples)
+# ---------------------------------------------------------------------------
+
+# [pr]
+# body_template = "~/.config/bosun/pr-body.md"
+# labels        = ["agent"]
+
+# ---------------------------------------------------------------------------
+# Keys in the dashboard and popups (Bubble Tea notation, examples)
+# ---------------------------------------------------------------------------
+
+# An action's list replaces its defaults and [] unbinds it. docs/keys.md
+# lists every screen and action.
+# [keys.dashboard]
+# rerun_setup = ["U"]
+
+# ---------------------------------------------------------------------------
+# Agents (examples)
+# ---------------------------------------------------------------------------
+
+# Override a built-in preset (claude, codex, gemini, aider, opencode) or
+# define your own agent. Every field is optional over a preset.
+# docs/agents.md covers each one.
+# [agent.myagent]
+# cmd              = "myagent"
+# args             = ["--yolo"]
+# env              = { MYAGENT_THEME = "dark" }
+# prompt_mode      = "send_keys"
+# ready_pattern    = '>\s*$'
+# ready_timeout    = "20s"
+# busy_patterns    = ['esc to interrupt']
+# waiting_patterns = ['\(y/n\)']
+# resume_args      = ["--continue"]
+# add_dir_args     = ["--add-dir", "{dir}"]   # for a non-claude agent, whatever flag
+#                                             # lets it use the task's uploads without
+#                                             # asking; the claude preset has its own
+#                                             # (docs/agents.md), [] drops it
+
+# Model each agent's topic check runs on (auto_name "follow" or "suggest"),
+# its smallest and cheapest. An empty label_model turns the check off for that
+# agent. label_cmd runs the check, with {model} and {prompt} filled in.
+# [agent.claude]
+# label_model = "haiku"
+# [agent.codex]
+# label_model = "gpt-6-luna"
+# [agent.gemini]
+# label_model = ""   # e.g. a Flash-Lite model; the preset has a label_cmd
+# [agent.aider]
+# label_model = ""   # also needs a label_cmd
+# label_cmd   = ["aider", "--model", "{model}", "--message", "{prompt}"]
+# [agent.opencode]
+# label_model = ""   # also needs a label_cmd
+# label_cmd   = ["opencode", "run", "-m", "{model}", "{prompt}"]

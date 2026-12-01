@@ -1,0 +1,11 @@
+# every diagnostic class a [keys] block can raise, on lines the test asserts
+[keys.dashboard]
+rerun_setup = ["x"]
+rename      = []
+launch      = ["L"]
+
+[keys.files]
+edit = ["F2"]
+
+[keys.bogus]
+up = ["k"]

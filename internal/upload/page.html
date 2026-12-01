@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.Name}}</title>
+<style>
+  :root {
+    --bg: #fafaf9; --fg: #1c1917; --muted: #78716c; --line: #d6d3d1;
+    --accent: #2563eb; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --drop: #eff6ff;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1917; --fg: #f5f5f4; --muted: #a8a29e; --line: #44403c;
+      --accent: #60a5fa; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --drop: #172554;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; padding: 24px 16px; background: var(--bg); color: var(--fg);
+    font: 15px/1.5 system-ui, -apple-system, sans-serif;
+  }
+  body.over { background: var(--drop); }
+  main { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0; overflow-wrap: anywhere; }
+  .slug { color: var(--muted); font-family: ui-monospace, monospace; font-size: 13px; }
+  .zone {
+    margin: 20px 0; padding: 40px 16px; text-align: center; color: var(--muted);
+    border: 2px dashed var(--line); border-radius: 10px;
+  }
+  body.over .zone { border-color: var(--accent); color: var(--fg); }
+  button {
+    font: inherit; padding: 6px 14px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: var(--bg);
+  }
+  button.small { padding: 2px 10px; font-size: 13px; background: none; color: var(--accent); }
+  button:disabled { opacity: .4; cursor: default; }
+  .notice { color: var(--bad); font-weight: 600; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li {
+    display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline;
+    padding: 8px 0; border-bottom: 1px solid var(--line);
+  }
+  .name { flex: 1 1 200px; overflow-wrap: anywhere; }
+  .size { color: var(--muted); font-size: 13px; }
+  .status { font-size: 13px; color: var(--muted); }
+  .status.typed { color: var(--ok); }
+  .status.saved { color: var(--warn); }
+  .status.error { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <h1>{{.Name}}</h1>
+  <div class="slug">{{.Slug}}</div>
+  <div class="zone" id="zone">
+    <p>Drop files anywhere on this page, or paste an image.</p>
+    <button id="choose">choose files</button>
+    <input type="file" id="picker" multiple hidden>
+  </div>
+  <p class="notice" id="notice" hidden></p>
+  <ul id="list"></ul>
+</main>
+<script>
+"use strict";
+const endpoint = location.pathname.replace(/\/$/, "") + "/files";
+const $ = (id) => document.getElementById(id);
+const removedText = "this link no longer works: the task was removed or its link changed. Press the upload key (M-u by default) in the task for the current link.";
+// Each file goes in its own request, so the cap is per file.
+const maxBytes = {{.MaxBytes}};
+const tooLargeText = "too large (" + Math.round(maxBytes / 1024 / 1024) + " MB max)";
+let removed = false;
+
+function formatSize(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1024 / 1024).toFixed(1) + " MB";
+}
+
+function setStatus(item, cls, text, retry = false) {
+  item.status.className = "status " + cls;
+  item.status.textContent = text;
+  item.retry.hidden = !retry;
+}
+
+function markRemoved() {
+  removed = true;
+  $("choose").disabled = true;
+  $("notice").textContent = removedText;
+  $("notice").hidden = false;
+}
+
+// addItem lists one file and uploads it. A pasted file is sent with no
+// name, so the server names it by the time of the paste.
+function addItem(file, pasted) {
+  const li = document.createElement("li");
+  const name = document.createElement("span");
+  name.className = "name";
+  name.textContent = pasted ? "pasted " + (file.type || "file") : file.name;
+  const size = document.createElement("span");
+  size.className = "size";
+  size.textContent = formatSize(file.size);
+  const status = document.createElement("span");
+  const retry = document.createElement("button");
+  retry.className = "small";
+  retry.textContent = "retry";
+  li.append(name, size, status, retry);
+  $("list").prepend(li);
+  const item = { file, pasted, name, status, retry };
+  retry.onclick = () => send(item);
+  send(item);
+}
+
+async function send(item) {
+  if (removed) return setStatus(item, "error", removedText);
+  // Past the cap the server resets the connection, which reads as unreachable.
+  if (item.file.size > maxBytes) return setStatus(item, "error", tooLargeText);
+  setStatus(item, "", "sending");
+  const form = new FormData();
+  form.append("file", item.file, item.pasted ? "" : item.file.name);
+  let res;
+  try {
+    res = await fetch(endpoint, { method: "POST", body: form });
+  } catch {
+    return setStatus(item, "error", "can't reach bosun. Check the ssh forward, or press the upload key (M-u by default) in the task to restart the upload server.", true);
+  }
+  if (res.status === 404) {
+    markRemoved();
+    return setStatus(item, "error", removedText);
+  }
+  if (res.status === 413) return setStatus(item, "error", tooLargeText);
+  if (!res.ok) return setStatus(item, "error", "failed (" + res.status + ")");
+  let body;
+  try {
+    body = await res.json();
+  } catch {
+    return setStatus(item, "error", "bad response from bosun", true);
+  }
+  if (body.files && body.files[0]) item.name.textContent = body.files[0].name;
+  if (body.typed) setStatus(item, "typed", "typed");
+  else setStatus(item, "saved", body.error ? "saved only: " + body.error : "saved only, agent not running");
+}
+
+// addFiles lists and uploads files; pasted picks the ones sent without a name.
+function addFiles(files, pasted = () => false) {
+  if (removed) return;
+  for (const f of files) addItem(f, pasted(f));
+}
+
+$("choose").onclick = () => $("picker").click();
+$("picker").onchange = (e) => { addFiles(e.target.files); e.target.value = ""; };
+
+let depth = 0;
+addEventListener("dragenter", (e) => { e.preventDefault(); depth++; document.body.classList.add("over"); });
+addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("over"); } });
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => {
+  e.preventDefault();
+  depth = 0;
+  document.body.classList.remove("over");
+  addFiles(e.dataTransfer.files);
+});
+addEventListener("paste", (e) => {
+  const files = [...e.clipboardData.items]
+    .filter((i) => i.kind === "file")
+    .map((i) => i.getAsFile())
+    .filter(Boolean);
+  if (files.length === 0) return;
+  e.preventDefault();
+  // A screenshot pastes with a generic name like image.png, so the server
+  // names it by time instead; a copied file keeps its own name.
+  addFiles(files, (f) => /^image\.\w+$/.test(f.name) && f.type.startsWith("image/"));
+});
+</script>
+</body>
+</html>

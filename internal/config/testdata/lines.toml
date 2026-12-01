@@ -1,0 +1,17 @@
+# one problem per diagnostic class, each on a line the test asserts by number
+brnch_prefix  = "you/"
+preview_ratio = 1.5
+
+[[repo]]
+name = "backend"
+path = "backend"
+
+[[repo]]
+name = "shared"
+
+[[workspace]]
+name  = "app"
+repos = ["backend", "nope"]
+
+[agent.claude]
+prompt_mode = "telepathy"
