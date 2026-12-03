@@ -33,8 +33,13 @@ func fittedPopupBinding(key string, command []string) string {
 	if !ok {
 		return waitingPopupBinding(key, command)
 	}
-	return fmt.Sprintf(`bind -n %s if -F '%s' { run-shell -b '%s #{q:session_name} #{q:client_name} #{client_width} #{client_height}' }`,
-		quoteKey(key), sessionMatch(taskGlob), open)
+	return fmt.Sprintf(`bind -n %s if -F '%s' { %s }`, quoteKey(key), sessionMatch(taskGlob), openFittedPopup(open))
+}
+
+// openFittedPopup is the run-shell step that starts open, the hook words of a
+// command with PopupOpenFlag, with the session and client the key was pressed in.
+func openFittedPopup(open string) string {
+	return fmt.Sprintf(`run-shell -b '%s #{q:session_name} #{q:client_name} #{client_width} #{client_height}'`, open)
 }
 
 // PopupArgv is tmux's argv, after the program name, opening a width by height

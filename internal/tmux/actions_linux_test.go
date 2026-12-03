@@ -50,7 +50,7 @@ func TestActKeyOpensThePopupOnlyWhenTheDirectRunDeclines(t *testing.T) {
 			actions := filepath.Join(dir, "actions")
 			script := fmt.Sprintf(`#!/bin/sh
 if [ "$1" = "--direct" ]; then echo "$2" > %[1]s/direct; exit %[2]d; fi
-touch %[1]s/popup
+if [ "$1" = "--open" ]; then echo "$1 $2 $4x$5" > %[1]s/popup; fi
 `, dir, tc.code)
 			if err := os.WriteFile(actions, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
@@ -66,9 +66,13 @@ touch %[1]s/popup
 
 			sendKey(t, c, clientNames(t, c, session)[0], "M-a")
 			waitForFile(t, filepath.Join(dir, "direct"), session+"\n")
+			if tc.popup {
+				waitForFile(t, filepath.Join(dir, "popup"), "--open "+session+" 100x30\n")
+				return
+			}
 			time.Sleep(500 * time.Millisecond)
-			if _, err := os.Stat(filepath.Join(dir, "popup")); (err == nil) != tc.popup {
-				t.Errorf("popup ran = %v, want %v", err == nil, tc.popup)
+			if _, err := os.Stat(filepath.Join(dir, "popup")); err == nil {
+				t.Error("the popup opened after the direct run handled the action")
 			}
 		})
 	}

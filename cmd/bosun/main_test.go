@@ -1478,7 +1478,7 @@ func TestEnsureTmuxConfWiresTheActionsRow(t *testing.T) {
 	for _, want := range []string{
 		"set -g status 4",
 		command.StatusLineCommand + `' '--actions' #{client_width} #{q:session_name}`,
-		"'" + env.Cfg.ActKey[0] + "'", "'" + command.ActionsCommand + "' }",
+		"'" + env.Cfg.ActKey[0] + "'", `"` + command.ActionsCommand + `" "` + tmux.PopupOpenFlag + `" #{q:session_name}`,
 		"'" + env.Cfg.HelpKey[0] + "'", "'" + command.SessionHelpCommand + "' }",
 		"'" + env.Cfg.FlagKey[0] + "'", `"` + command.FlagCommand + `" #{q:session_name}`,
 		"'" + env.Cfg.PRRefreshKey[0] + "'", `"` + command.PRRefreshCommand + `" #{q:session_name}`,
@@ -1557,7 +1557,7 @@ func TestEnsureTmuxConfForwardsOverrides(t *testing.T) {
 	for _, want := range []string{
 		`"--socket" "other" "` + command.ServeCommand + `"`,
 		`"--socket" "other" "` + command.UploadLinkCommand + `" "` + tmux.PopupOpenFlag + `"`,
-		"'--socket' 'other' '" + command.ActionsCommand + "'",
+		`"--socket" "other" "` + command.ActionsCommand + `" "` + tmux.PopupOpenFlag + `"`,
 		"'--socket' 'other' '" + command.SessionHelpCommand + "'",
 		`"--socket" "other" "` + command.PRLinkCommand + `" "` + tmux.PopupOpenFlag + `"`,
 		"'--socket' 'other' '" + command.RenameCommand + "'",

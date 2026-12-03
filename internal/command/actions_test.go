@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/petersng/bosun/internal/config"
@@ -15,6 +18,7 @@ import (
 	"github.com/petersng/bosun/internal/prstatus"
 	"github.com/petersng/bosun/internal/render"
 	"github.com/petersng/bosun/internal/task"
+	"github.com/petersng/bosun/internal/tmux"
 )
 
 // fakeActions records every effect an action reaches for.
@@ -50,9 +54,10 @@ func (f *fakeActions) effects(bar prstatus.Bar) actionEffects {
 			f.readied = append(f.readied, dir+"|"+strconv.Itoa(number))
 			return f.ghErr
 		},
-		openPR: func(_ context.Context, slug string) error {
+		openPR: func(_ context.Context, slug string, out io.Writer) error {
 			f.opened = append(f.opened, slug)
-			return nil
+			fmt.Fprintln(out, "api: https://github.com/you/api/pull/50")
+			return f.ghErr
 		},
 		invalidate: func(worktree, branch string) {
 			f.invalidated = append(f.invalidated, worktree+"|"+branch)
@@ -78,7 +83,7 @@ func actionsEnv(t *testing.T, method string) (Env, *bytes.Buffer, *bytes.Buffer,
 }
 
 // pickKind is a picker choosing the first item of kind, as if confirmed.
-func pickKind(kind render.ActionKind, seen *ActionsMenu) ActionsPicker {
+func pickKind(kind render.ActionKind, seen *ActionsMenu) menuPicker {
 	return func(menu ActionsMenu) (ActionItem, bool, error) {
 		*seen = menu
 		for _, it := range menu.Items {
@@ -250,6 +255,88 @@ func TestActionsOpensAPRForTheTask(t *testing.T) {
 	}
 }
 
+// runPicked is a fitted picker that runs the first item of kind through the
+// popup's runner, recording what it returned.
+func runPicked(kind render.ActionKind, popup *ActionsPopup, message *string, err *error) ActionsPicker {
+	return func(p ActionsPopup) (ActionItem, bool, error) {
+		*popup = p
+		for _, it := range p.Menu.Items {
+			if it.Kind == kind && p.Run != nil {
+				*message, *err = p.Run(it)
+			}
+		}
+		return ActionItem{}, false, nil
+	}
+}
+
+// The fitted popup has no border, so each outcome shows in the box, never as
+// plain text over the agent's pane.
+func TestFittedActionsShowTheOutcomeInTheBox(t *testing.T) {
+	tests := []struct {
+		name    string
+		bar     prstatus.Bar
+		kind    render.ActionKind
+		ghErr   error
+		message string
+		err     string
+	}{
+		{"open PR shows bosun pr's link", prstatus.Bar{Repos: []prstatus.Repo{{Name: "api", Ahead: 1}}}, render.ActionOpen, nil,
+			"api: https://github.com/you/api/pull/50", ""},
+		{"merge shows what it did", prstatus.Bar{Repos: []prstatus.Repo{openRepo("api", gh.PR{Number: 49, MergeState: "CLEAN"})}}, render.ActionMerge, nil,
+			"merged PR #49 in api", ""},
+		{"prompt closes at once", prstatus.Bar{Repos: []prstatus.Repo{openRepo("api", gh.PR{Number: 49, Failed: 1})}}, render.ActionCI, nil,
+			"", ""},
+		{"failure shows its reason", prstatus.Bar{Repos: []prstatus.Repo{openRepo("api", gh.PR{Number: 49, MergeState: "CLEAN"})}}, render.ActionMerge, errors.New("head moved"),
+			"", "head moved"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env, stdout, stderr, _ := actionsEnv(t, gh.MergeSquash)
+			fx := &fakeActions{ghErr: tt.ghErr}
+			var popup ActionsPopup
+			var message string
+			var err error
+
+			if code := runFittedActions(context.Background(), env, []string{"amber"}, runPicked(tt.kind, &popup, &message, &err), fx.effects(tt.bar)); code != ExitOK {
+				t.Fatalf("exit = %d: %s", code, stderr)
+			}
+			if !popup.Fitted || popup.Run == nil {
+				t.Fatalf("popup = %+v, want fitted with a runner", popup)
+			}
+			gotErr := ""
+			if err != nil {
+				gotErr = err.Error()
+			}
+			if message != tt.message || gotErr != tt.err {
+				t.Errorf("run = %q, %q; want %q, %q", message, gotErr, tt.message, tt.err)
+			}
+			if stdout.Len()+stderr.Len() != 0 {
+				t.Errorf("printed outside the box: stdout %q, stderr %q", stdout, stderr)
+			}
+		})
+	}
+}
+
+// A task the fitted popup cannot find shows in the box, and exits zero so
+// dispatch adds no plain hold under it.
+func TestFittedActionsShowALookupFailureInTheBox(t *testing.T) {
+	env, stdout, stderr, _ := actionsEnv(t, gh.MergeSquash)
+	fx := &fakeActions{}
+	var popup ActionsPopup
+	var message string
+	var err error
+
+	if code := runFittedActions(context.Background(), env, []string{"nosuch"}, runPicked(render.ActionOpen, &popup, &message, &err), fx.effects(prstatus.Bar{})); code != ExitOK {
+		t.Fatalf("exit = %d", code)
+	}
+	if popup.Warning == "" || popup.Run != nil {
+		t.Errorf("popup = %+v, want the lookup failure and no runner", popup)
+	}
+	if stdout.Len()+stderr.Len() != 0 {
+		t.Errorf("printed outside the box: stdout %q, stderr %q", stdout, stderr)
+	}
+}
+
 func TestActionsClosedWithoutAPickDoesNothing(t *testing.T) {
 	env, stdout, _, _ := actionsEnv(t, gh.MergeSquash)
 	fx := &fakeActions{}
@@ -369,5 +456,41 @@ func TestActionDirectRunsOnlyALonePrompt(t *testing.T) {
 				t.Errorf("effects ran = %d with exit %d", ran, code)
 			}
 		})
+	}
+}
+
+// The open step sizes the popup from the menu and becomes tmux opening the
+// actions popup fitted on the client, clamped to the client's size.
+func TestOpenActionsExecsASizedPopup(t *testing.T) {
+	env, _, stderr, f := actionsEnv(t, gh.MergeSquash)
+	env.Self = "/bin/bosun"
+	env.Tmux = tmux.Client{Socket: "sock", ConfPath: "/c/tmux.conf"}
+	var gotArgv []string
+	execProcess = func(_ string, argv, _ []string) error {
+		gotArgv = argv
+		return errors.New("exec stub")
+	}
+	t.Cleanup(func() { execProcess = syscall.Exec })
+	bar := prstatus.Bar{Repos: []prstatus.Repo{openRepo("api", gh.PR{Number: 49, MergeState: "CLEAN"})}}
+	fx := &fakeActions{}
+	var sized ActionsMenu
+	size := func(m ActionsMenu) (int, int) { sized = m; return 120, 7 }
+
+	openActions(context.Background(), env, []string{task.SessionName(f.Slug), "/dev/pts/3", "80", "24"}, fx.effects(bar), size)
+
+	want := []string{"tmux", "-L", "sock", "-f", "/c/tmux.conf", "display-popup", "-c", "/dev/pts/3", "-B", "-E",
+		"-w", "80", "-h", "7", "/bin/bosun", ActionsCommand, tmux.PopupFittedFlag, f.Slug}
+	if !slices.Equal(gotArgv, want) {
+		t.Errorf("exec argv:\n got %q\nwant %q\nstderr: %s", gotArgv, want, stderr)
+	}
+	if len(sized.Items) == 0 {
+		t.Error("sized an empty menu, want the PR's merge")
+	}
+}
+
+func TestOpenActionsNeedsSessionAndClient(t *testing.T) {
+	env, _, _, f := actionsEnv(t, gh.MergeSquash)
+	if code := Actions(context.Background(), env, []string{tmux.PopupOpenFlag, task.SessionName(f.Slug)}, nil, nil); code != ExitUsage {
+		t.Errorf("exit = %d, want %d", code, ExitUsage)
 	}
 }

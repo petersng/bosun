@@ -404,7 +404,7 @@ func TestBranchesPopupSizeHasAMinimumWidth(t *testing.T) {
 func TestBranchesPopupSizeFitsTheTitle(t *testing.T) {
 	menu := command.BranchesMenu{Name: "a-rather-long-display-name-for-a-task", Rows: []command.BranchRow{{Branch: "x", Current: true}}}
 	w, _ := BranchesPopupSize(menu, nil)
-	if min := preview.CellWidth(branchesTitle+menu.Name) + branchesTitleChrome; w < min {
+	if min := preview.CellWidth(branchesTitle+menu.Name) + boxTitleChrome; w < min {
 		t.Errorf("width = %d, want at least %d for the title", w, min)
 	}
 }

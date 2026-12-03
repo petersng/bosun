@@ -48,7 +48,7 @@ func TestPRActionsFollowsThePriorityTable(t *testing.T) {
 	}{
 		{"no repos", barWith(), true, nil},
 		{"no PR with commits offers open", barWith(prstatus.Repo{Name: "backend", Ahead: 2}), true, []string{"open PR/p"}},
-		{"no PR, only changes, offers commit", barWith(prstatus.Repo{Name: "backend", Dirty: true}), true, []string{"commit changes/k"}},
+		{"no PR, only changes, offers commit", barWith(prstatus.Repo{Name: "backend", Dirty: true}), true, []string{"commit changes/o"}},
 		{"no PR and nothing done offers nothing", barWith(prstatus.Repo{Name: "backend"}), true, nil},
 		{"no PR without fetching offers nothing", barWith(prstatus.Repo{Name: "backend"}), false, nil},
 		{"no PR with a fetch error offers nothing", barWith(prstatus.Repo{Name: "backend", Err: "HTTP 401"}), true, nil},
@@ -91,6 +91,21 @@ func TestPRActionsCarryTheirRepo(t *testing.T) {
 	got := PRActions(b, true)
 	if len(got) != 2 || got[0].Repo.Name != "backend" || got[1].Repo.Name != "infra" {
 		t.Fatalf("PRActions repos = %+v", got)
+	}
+}
+
+// A repeated kind's spare letter skips the popup's own keys: q closes, j and k
+// move.
+func TestRepeatedActionsSkipThePopupKeys(t *testing.T) {
+	actions := make([]Action, 12)
+	for i := range actions {
+		actions[i].Kind = ActionCI
+	}
+	assignLetters(actions)
+	for _, a := range actions {
+		if a.Letter == 'q' || a.Letter == 'j' || a.Letter == 'k' {
+			t.Errorf("an action got the popup key %q", a.Letter)
+		}
 	}
 }
 

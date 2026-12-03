@@ -34,7 +34,7 @@ func BranchesPopupSize(menu command.BranchesMenu, b keymap.Bindings) (width, hei
 	m := newBranchesModel(menu, b, false)
 	m.fitted, m.cols = true, boxMax
 	body := m.lines()
-	width = preview.CellWidth(branchesTitle+menu.Name) + branchesTitleChrome
+	width = preview.CellWidth(branchesTitle+menu.Name) + boxTitleChrome
 	for _, line := range body {
 		width = max(width, preview.CellWidth(line)+boxChrome)
 	}
@@ -48,9 +48,6 @@ const branchesMinWidth = 64
 
 // branchesWarningRows is the most rows a warning wraps to.
 const branchesWarningRows = 2
-
-// branchesTitleChrome is what the top border spends around the title.
-const branchesTitleChrome = 6
 
 // The popup's fixed text.
 const (
@@ -203,14 +200,7 @@ func (m branchesModel) View() string {
 	if !m.fitted {
 		return strings.Join(popupLines(title, m.lines(), m.rows, m.cols, boxMax, m.color), "\n")
 	}
-	if m.cols < boxEdgeMin {
-		return strings.Join(flatLines(title, m.lines()), "\n")
-	}
-	lines := boxLines(title, m.lines(), m.cols, m.color)
-	if m.rows > 0 && len(lines) > m.rows {
-		lines = lines[:m.rows]
-	}
-	return strings.Join(lines, "\n")
+	return strings.Join(fittedLines(title, m.lines(), m.rows, m.cols, m.color), "\n")
 }
 
 // bodyWidth is the cells a body line may use.
@@ -218,10 +208,7 @@ func (m branchesModel) bodyWidth() int {
 	if !m.fitted {
 		return popupBodyWidth(m.cols, boxMax)
 	}
-	if m.cols < boxEdgeMin {
-		return max(m.cols, 0)
-	}
-	return m.cols - boxChrome
+	return fittedBodyWidth(m.cols)
 }
 
 // lines are the popup's body: one row per branch with its PR URLs under it,

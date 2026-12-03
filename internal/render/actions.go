@@ -40,7 +40,7 @@ var actionKinds = map[ActionKind]struct {
 	ActionDraft:     {barDim, 'd'},
 	ActionMerge:     {barGreen, 'm'},
 	ActionPending:   {barDim, 0},
-	ActionCommit:    {barYellow, 'k'},
+	ActionCommit:    {barYellow, 'o'},
 	ActionOpen:      {barBlue, 'p'},
 	ActionRemove:    {barMagenta, 0},
 }
@@ -136,9 +136,10 @@ func repoActions(r prstatus.Repo, fetching bool) []Action {
 }
 
 // assignLetters gives each runnable action its kind's letter. A repeated kind
-// takes the next letter no kind owns; 'q' stays free for closing.
+// takes the next letter no kind owns; 'q' stays free for closing and 'j' and
+// 'k' for moving.
 func assignLetters(actions []Action) {
-	used := map[rune]bool{'q': true}
+	used := map[rune]bool{'q': true, 'j': true, 'k': true}
 	for _, k := range actionKinds {
 		if k.letter != 0 {
 			used[k.letter] = true
