@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/petersng/bosun/internal/config"
@@ -15,6 +16,7 @@ import (
 	"github.com/petersng/bosun/internal/prstatus"
 	"github.com/petersng/bosun/internal/render"
 	"github.com/petersng/bosun/internal/task"
+	"github.com/petersng/bosun/internal/tmux"
 )
 
 // fakeActions records every effect an action reaches for.
@@ -78,7 +80,7 @@ func actionsEnv(t *testing.T, method string) (Env, *bytes.Buffer, *bytes.Buffer,
 }
 
 // pickKind is a picker choosing the first item of kind, as if confirmed.
-func pickKind(kind render.ActionKind, seen *ActionsMenu) ActionsPicker {
+func pickKind(kind render.ActionKind, seen *ActionsMenu) menuPicker {
 	return func(menu ActionsMenu) (ActionItem, bool, error) {
 		*seen = menu
 		for _, it := range menu.Items {
@@ -369,5 +371,41 @@ func TestActionDirectRunsOnlyALonePrompt(t *testing.T) {
 				t.Errorf("effects ran = %d with exit %d", ran, code)
 			}
 		})
+	}
+}
+
+// The open step sizes the popup from the menu and becomes tmux opening the
+// actions popup fitted on the client, clamped to the client's size.
+func TestOpenActionsExecsASizedPopup(t *testing.T) {
+	env, _, stderr, f := actionsEnv(t, gh.MergeSquash)
+	env.Self = "/bin/bosun"
+	env.Tmux = tmux.Client{Socket: "sock", ConfPath: "/c/tmux.conf"}
+	var gotArgv []string
+	execProcess = func(_ string, argv, _ []string) error {
+		gotArgv = argv
+		return errors.New("exec stub")
+	}
+	t.Cleanup(func() { execProcess = syscall.Exec })
+	bar := prstatus.Bar{Repos: []prstatus.Repo{openRepo("api", gh.PR{Number: 49, MergeState: "CLEAN"})}}
+	fx := &fakeActions{}
+	var sized ActionsMenu
+	size := func(m ActionsMenu) (int, int) { sized = m; return 120, 7 }
+
+	openActions(context.Background(), env, []string{task.SessionName(f.Slug), "/dev/pts/3", "80", "24"}, fx.effects(bar), size)
+
+	want := []string{"tmux", "-L", "sock", "-f", "/c/tmux.conf", "display-popup", "-c", "/dev/pts/3", "-B", "-E",
+		"-w", "80", "-h", "7", "/bin/bosun", ActionsCommand, tmux.PopupFittedFlag, f.Slug}
+	if !slices.Equal(gotArgv, want) {
+		t.Errorf("exec argv:\n got %q\nwant %q\nstderr: %s", gotArgv, want, stderr)
+	}
+	if len(sized.Items) == 0 {
+		t.Error("sized an empty menu, want the PR's merge")
+	}
+}
+
+func TestOpenActionsNeedsSessionAndClient(t *testing.T) {
+	env, _, _, f := actionsEnv(t, gh.MergeSquash)
+	if code := Actions(context.Background(), env, []string{tmux.PopupOpenFlag, task.SessionName(f.Slug)}, nil, nil); code != ExitUsage {
+		t.Errorf("exit = %d, want %d", code, ExitUsage)
 	}
 }

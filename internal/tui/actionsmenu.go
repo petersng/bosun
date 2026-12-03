@@ -6,22 +6,43 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/petersng/bosun/internal/command"
+	"github.com/petersng/bosun/internal/preview"
 	"github.com/petersng/bosun/internal/render"
 )
 
 // Actions runs the act key's popup and returns the confirmed pick, ok false
 // when closed without one. Keys are fixed, since configurable ones could
-// collide with the letters a PR's actions get.
-func Actions(menu command.ActionsMenu, color bool) (command.ActionItem, bool, error) {
-	final, err := tea.NewProgram(newActionsModel(menu, color), tea.WithAltScreen()).Run()
+// collide with the letters a PR's actions get. A fitted popup was sized by
+// ActionsPopupSize, so the box fills it.
+func Actions(menu command.ActionsMenu, color, fitted bool) (command.ActionItem, bool, error) {
+	m := newActionsModel(menu, color)
+	m.fitted = fitted
+	final, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 	if err != nil {
 		return command.ActionItem{}, false, err
 	}
-	m := final.(actionsModel)
+	m = final.(actionsModel)
 	if !m.picked {
 		return command.ActionItem{}, false, nil
 	}
 	return m.menu.Items[m.cursor], true, nil
+}
+
+// ActionsPopupSize is the popup a fitted box needs for menu: its widest row or
+// confirmation, so a question never wraps past the rows sized here, and its
+// rows. A lone action that asks first opens on its question, which lines shows.
+func ActionsPopupSize(menu command.ActionsMenu) (width, height int) {
+	m := newActionsModel(menu, false)
+	m.fitted, m.cols = true, boxMax
+	body := m.lines()
+	width = preview.CellWidth(actionsTitle) + boxTitleChrome
+	for _, line := range body {
+		width = max(width, preview.CellWidth(line)+boxChrome)
+	}
+	for _, it := range menu.Items {
+		width = max(width, preview.CellWidth(it.Confirm)+boxChrome)
+	}
+	return min(max(width, boxMin), boxMax), len(body) + boxRows
 }
 
 // The popup's fixed text.
@@ -46,6 +67,8 @@ type actionsModel struct {
 	sole       bool
 	picked     bool
 	rows, cols int
+	// fitted draws the box edge to edge, from the top, in a popup sized to it.
+	fitted bool
 }
 
 // newActionsModel starts on the first runnable item (-1 when none), or on a
@@ -149,7 +172,18 @@ func (m actionsModel) confirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // View renders the popup box, flat when the terminal is too narrow for one.
 func (m actionsModel) View() string {
+	if m.fitted {
+		return strings.Join(fittedLines(actionsTitle, m.lines(), m.rows, m.cols, m.color), "\n")
+	}
 	return strings.Join(popupLines(actionsTitle, m.lines(), m.rows, m.cols, actionsMaxWidth, m.color), "\n")
+}
+
+// bodyWidth is the cells a body line may use.
+func (m actionsModel) bodyWidth() int {
+	if m.fitted {
+		return fittedBodyWidth(m.cols)
+	}
+	return popupBodyWidth(m.cols, actionsMaxWidth)
 }
 
 // lines are the popup's body: PR bar, confirmation or list, footer.
@@ -157,7 +191,7 @@ func (m actionsModel) lines() []string {
 	out := []string{render.PRBar(m.menu.Bar, render.ANSIBar(m.color)), ""}
 	switch {
 	case m.confirming:
-		out = append(out, wrapPlain("", m.menu.Items[m.cursor].Confirm, popupBodyWidth(m.cols, actionsMaxWidth))...)
+		out = append(out, wrapPlain("", m.menu.Items[m.cursor].Confirm, m.bodyWidth())...)
 		return append(out, "", actionsConfirmed)
 	case len(m.menu.Items) == 0:
 		return append(out, actionsNothing, "", actionsBare)

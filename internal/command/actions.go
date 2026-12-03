@@ -49,18 +49,55 @@ func (m ActionsMenu) Sole() (i int, ok bool) {
 }
 
 // ActionsPicker shows menu and returns the picked item, already confirmed. ok
-// is false when closed without one. A parameter since the TUI imports this package.
-type ActionsPicker func(menu ActionsMenu) (item ActionItem, ok bool, err error)
+// is false when closed without one. fitted is a popup sized by an
+// ActionsPopupSizer. A parameter since the TUI imports this package.
+type ActionsPicker func(menu ActionsMenu, fitted bool) (item ActionItem, ok bool, err error)
+
+// menuPicker is an ActionsPicker told whether its popup is fitted.
+type menuPicker func(menu ActionsMenu) (item ActionItem, ok bool, err error)
+
+// ActionsPopupSizer is the width and height in cells a fitted actions popup
+// needs to show menu.
+type ActionsPopupSizer func(menu ActionsMenu) (width, height int)
+
+const openActionsUsage = "usage: bosun actions " + tmux.PopupOpenFlag + " <session> <client> [<client width> <client height>]"
 
 // Actions runs the act key's popup, running the action picked. A failure
 // returns non-zero, since dispatch holds failed popups open. With
 // tmux.ActionsDirectFlag and a task it runs without a screen instead, as the
-// act key does before deciding to open the popup at all.
-func Actions(ctx context.Context, env Env, args []string, pick ActionsPicker) int {
-	if len(args) == 2 && args[0] == tmux.ActionsDirectFlag {
+// act key does before deciding to open the popup at all. With
+// tmux.PopupOpenFlag it opens a popup fitted to the menu, which runs Actions
+// with tmux.PopupFittedFlag.
+func Actions(ctx context.Context, env Env, args []string, pick ActionsPicker, size ActionsPopupSizer) int {
+	switch {
+	case len(args) == 2 && args[0] == tmux.ActionsDirectFlag:
 		return runActionDirect(ctx, env, args[1:], liveActionEffects(env, false))
+	case len(args) > 0 && args[0] == tmux.PopupOpenFlag:
+		return openActions(ctx, env, args[1:], liveActionEffects(env, false), size)
 	}
-	return runActionsPopup(ctx, env, args, pick, liveActionEffects(env, true))
+	fitted := len(args) > 0 && args[0] == tmux.PopupFittedFlag
+	if fitted {
+		args = args[1:]
+	}
+	return runActionsPopup(ctx, env, args, func(menu ActionsMenu) (ActionItem, bool, error) {
+		return pick(menu, fitted)
+	}, liveActionEffects(env, true))
+}
+
+// openActions is the act key's run-shell step: it sizes the popup to the
+// task's cached menu, clamped to the client's size when given, and becomes
+// tmux opening it on client. The popup fetches the PR status afresh.
+func openActions(ctx context.Context, env Env, args []string, fx actionEffects, size ActionsPopupSizer) int {
+	if len(args) != 2 && len(args) != 4 {
+		fmt.Fprintln(env.Stderr, openActionsUsage)
+		return ExitUsage
+	}
+	t, menu, code := loadActions(ctx, env, args[:1], fx)
+	if code != ExitOK {
+		return code
+	}
+	width, height := size(menu)
+	return openFittedPopup(env, ActionsCommand, args[1:], width, height, true, tmux.PopupFittedFlag, t.slug)
 }
 
 // actionEffects is every external effect an action has, swapped out by tests.
@@ -142,7 +179,7 @@ func runActionDirect(ctx context.Context, env Env, args []string, fx actionEffec
 	return ExitOK
 }
 
-func runActionsPopup(ctx context.Context, env Env, args []string, pick ActionsPicker, fx actionEffects) int {
+func runActionsPopup(ctx context.Context, env Env, args []string, pick menuPicker, fx actionEffects) int {
 	t, menu, code := loadActions(ctx, env, args, fx)
 	if code != ExitOK {
 		return code
@@ -174,7 +211,7 @@ func runActionsPopup(ctx context.Context, env Env, args []string, pick ActionsPi
 
 // pickAction runs menu's only action directly, else shows the picker, as it
 // does when that action asks first.
-func pickAction(menu ActionsMenu, pick ActionsPicker) (ActionItem, bool, error) {
+func pickAction(menu ActionsMenu, pick menuPicker) (ActionItem, bool, error) {
 	if i, ok := menu.Sole(); ok && menu.Items[i].Confirm == "" {
 		return menu.Items[i], true, nil
 	}

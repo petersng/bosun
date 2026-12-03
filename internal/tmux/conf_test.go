@@ -1329,7 +1329,7 @@ func TestActionsAndHelpBindingsOpenPopupsInBosunSessions(t *testing.T) {
 
 	lines := strings.Split(conf, "\n")
 	for _, want := range []string{
-		`bind -n 'M-a' if -F '#{m:bosun/*,#{session_name}}' { if-shell '! "/usr/local/bin/bosun" "actions" "--direct" #{q:session_name} >/dev/null 2>&1' { display-popup -E -w 90% -h 90% '/usr/local/bin/bosun' 'actions' } }`,
+		`bind -n 'M-a' if -F '#{m:bosun/*,#{session_name}}' { if-shell '! "/usr/local/bin/bosun" "actions" "--direct" #{q:session_name} >/dev/null 2>&1' { run-shell -b '"/usr/local/bin/bosun" "actions" "--open" #{q:session_name} #{q:client_name} #{client_width} #{client_height}' } }`,
 		`bind -n 'M-?' if -F '#{m:bosun/*,#{session_name}}' { display-popup -E -w 90% -h 90% '/usr/local/bin/bosun' 'session-help' }`,
 	} {
 		if !slices.Contains(lines, want) {

@@ -31,6 +31,8 @@ const (
 	// boxRows is the borders' two rows, which the flat fallback spends on its
 	// title and a blank line, so the body's budget is the same either way.
 	boxRows = 2
+	// boxTitleChrome is what the top border spends around a title.
+	boxTitleChrome = 6
 )
 
 // popupLines renders title and body as a centered box no wider than
@@ -51,6 +53,27 @@ func overlayLines(backdrop []string, title string, body []string, rows, cols, ma
 		return flatLines(title, body)
 	}
 	return overlayBox(backdrop, boxLines(title, body, width, color), rows, cols, width, keep)
+}
+
+// fittedLines renders title and body as a box filling a popup sized to it by
+// the command that opened it, cropped to rows, or flat when too narrow.
+func fittedLines(title string, body []string, rows, cols int, color bool) []string {
+	if cols < boxEdgeMin {
+		return flatLines(title, body)
+	}
+	lines := boxLines(title, body, cols, color)
+	if rows > 0 && len(lines) > rows {
+		lines = lines[:rows]
+	}
+	return lines
+}
+
+// fittedBodyWidth is the cells a body line of fittedLines may use.
+func fittedBodyWidth(cols int) int {
+	if cols < boxEdgeMin {
+		return max(cols, 0)
+	}
+	return cols - boxChrome
 }
 
 // flatLines is a popup with no box: its title plainly above its body.

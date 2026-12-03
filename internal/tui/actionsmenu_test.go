@@ -121,3 +121,48 @@ func TestActionsMenuOpensOnALoneQuestion(t *testing.T) {
 		t.Error("y on a lone question did not run it")
 	}
 }
+
+// A popup sized by ActionsPopupSize holds the fitted box exactly, from the
+// top, far smaller than the shared popup, and its question never wraps.
+func TestActionsFittedBoxFillsItsPopup(t *testing.T) {
+	menu := testActionsMenu()
+	w, h := ActionsPopupSize(menu)
+	m := newActionsModel(menu, false)
+	m.fitted = true
+	next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+	m = next.(actionsModel)
+
+	want := strings.Join([]string{
+		"┏━━ actions ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓",
+		"┃                                               ┃",
+		"┃                                               ┃",
+		"┃      checks running                           ┃",
+		"┃ ▸ i  fix CI (2)                               ┃",
+		"┃   m  merge                                    ┃",
+		"┃                                               ┃",
+		"┃ ↑/↓ move   enter run   letter run   esc close ┃",
+		"┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛",
+	}, "\n")
+	if got := m.View(); got != want {
+		t.Errorf("view at %dx%d:\n%s\nwant:\n%s", w, h, got, want)
+	}
+
+	m, _ = pressActions(m, runeKey('m'))
+	view := m.View()
+	if got := strings.Count(view, "\n") + 1; got > h || !strings.Contains(view, menu.Items[2].Confirm) {
+		t.Errorf("the question did not fit the %d rows unwrapped:\n%s", h, view)
+	}
+}
+
+// A long question widens the popup so it stays on one row, up to boxMax.
+func TestActionsPopupSizeFitsTheQuestion(t *testing.T) {
+	menu := testActionsMenu()
+	menu.Items[2].Confirm = strings.Repeat("q", 70)
+	if w, _ := ActionsPopupSize(menu); w != 70+boxChrome {
+		t.Errorf("width = %d, want %d", w, 70+boxChrome)
+	}
+	menu.Items[2].Confirm = strings.Repeat("q", 300)
+	if w, _ := ActionsPopupSize(menu); w != boxMax {
+		t.Errorf("width = %d, want boxMax %d", w, boxMax)
+	}
+}
