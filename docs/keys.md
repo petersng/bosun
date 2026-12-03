@@ -263,7 +263,7 @@ A few keys are fixed and cannot be bound anywhere:
 - The keys you type into the filter box, the new-task form and the rename field are text, so every printable key types there, `q` included.
 - In the files popup, `close` also always answers `esc` and `ctrl+c`, whatever you set it to, and tmux answers `terminal_key`, `files_key`, `lazygit_key` and `detach_key` before the list sees them. Binding a `[keys.files]` action to one of those four config keys is an error, since the popup would switch tools or close before the action ran. A files default on one of them, such as `page_up` when `terminal_key` is `C-u`, loses that key with a warning.
 - The sort popup always answers `q` to close, `enter` to sort and each option's letter.
-- The actions popup has no configurable keys: the arrow keys move (not `j`/`k`), `enter` or an action's letter runs it, `q` closes, and `y` or `n` answers an action that asks first.
+- The actions popup has no configurable keys: the arrow keys or `j`/`k` move, `enter` or an action's letter runs it, `q` closes, and `y` or `n` answers an action that asks first.
 - `alt+` of a fixed key, such as `alt+esc`, is fixed too.
 
 ## Rules and diagnostics

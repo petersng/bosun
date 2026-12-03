@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/petersng/bosun/internal/config"
@@ -21,10 +22,12 @@ const ActionsCommand = tmux.ActionsSubcommand
 const actionsUsage = "usage: bosun actions [<task>]"
 
 // ActionItem is one row of the actions popup. Confirm is the question asked
-// before an action that changes GitHub runs, "" when it runs at once.
+// before an action that changes GitHub runs, "" when it runs at once, and
+// Progress the line shown while it runs, "" for none.
 type ActionItem struct {
 	render.Action
-	Confirm string
+	Confirm  string
+	Progress string
 }
 
 // ActionsMenu is the task's PR bar and the actions it calls for, hint-only ones included.
@@ -48,12 +51,27 @@ func (m ActionsMenu) Sole() (i int, ok bool) {
 	return i, i >= 0
 }
 
-// ActionsPicker shows menu and returns the picked item, already confirmed. ok
-// is false when closed without one. fitted is a popup sized by an
-// ActionsPopupSizer. A parameter since the TUI imports this package.
-type ActionsPicker func(menu ActionsMenu, fitted bool) (item ActionItem, ok bool, err error)
+// ActionsPopup is what the act key's popup shows. A fitted popup, sized by an
+// ActionsPopupSizer, has no border, so plain text there reads as the agent's
+// pane: Run carries out each pick inside the box, which shows what it returns,
+// and Warning is a failure the box shows in place of the menu.
+type ActionsPopup struct {
+	Menu    ActionsMenu
+	Run     ActionRunner
+	Warning string
+	Fitted  bool
+}
 
-// menuPicker is an ActionsPicker told whether its popup is fitted.
+// ActionRunner runs item and returns the message to show after it, "" to
+// close at once.
+type ActionRunner func(item ActionItem) (message string, err error)
+
+// ActionsPicker shows popup and returns the picked item, already confirmed. ok
+// is false when closed without one, and always with Run set, since the picker
+// ran the pick itself. A parameter since the TUI imports this package.
+type ActionsPicker func(popup ActionsPopup) (item ActionItem, ok bool, err error)
+
+// menuPicker is an ActionsPicker for the shared popup, which only picks.
 type menuPicker func(menu ActionsMenu) (item ActionItem, ok bool, err error)
 
 // ActionsPopupSizer is the width and height in cells a fitted actions popup
@@ -74,13 +92,11 @@ func Actions(ctx context.Context, env Env, args []string, pick ActionsPicker, si
 		return runActionDirect(ctx, env, args[1:], liveActionEffects(env, false))
 	case len(args) > 0 && args[0] == tmux.PopupOpenFlag:
 		return openActions(ctx, env, args[1:], liveActionEffects(env, false), size)
-	}
-	fitted := len(args) > 0 && args[0] == tmux.PopupFittedFlag
-	if fitted {
-		args = args[1:]
+	case len(args) > 0 && args[0] == tmux.PopupFittedFlag:
+		return runFittedActions(ctx, env, args[1:], pick, liveActionEffects(env, true))
 	}
 	return runActionsPopup(ctx, env, args, func(menu ActionsMenu) (ActionItem, bool, error) {
-		return pick(menu, fitted)
+		return pick(ActionsPopup{Menu: menu})
 	}, liveActionEffects(env, true))
 }
 
@@ -107,7 +123,7 @@ type actionEffects struct {
 	pressEnter func(ctx context.Context, session string) (bool, error)
 	merge      func(ctx context.Context, dir string, number int, method, head string) error
 	ready      func(ctx context.Context, dir string, number int) error
-	openPR     func(ctx context.Context, slug string) error
+	openPR     func(ctx context.Context, slug string, out io.Writer) error
 	invalidate func(worktree, branch string)
 }
 
@@ -125,10 +141,17 @@ func liveActionEffects(env Env, force bool) actionEffects {
 		pressEnter: env.Tmux.PressEnter,
 		merge:      client.Merge,
 		ready:      client.Ready,
-		openPR: func(ctx context.Context, slug string) error {
-			if PR(ctx, env, []string{slug}) != ExitOK {
+		openPR: func(ctx context.Context, slug string, out io.Writer) error {
+			var failure strings.Builder
+			run := env
+			run.Stdout, run.Stderr = out, &failure
+			if PR(ctx, run, []string{slug}) != ExitOK {
+				if msg := strings.TrimSpace(failure.String()); msg != "" {
+					return errors.New(msg)
+				}
 				return errors.New("bosun pr failed")
 			}
+			fmt.Fprint(out, failure.String()) // warnings from a PR that opened
 			return nil
 		},
 		invalidate: func(worktree, branch string) {
@@ -173,7 +196,7 @@ func runActionDirect(ctx context.Context, env Env, args []string, fx actionEffec
 	if !ok || menu.Items[i].Confirm != "" || actionPrompt(menu.Items[i].Action, t.base, t.labeled) == "" {
 		return ExitFailure
 	}
-	if _, err := runAction(ctx, fx, t, menu.Items[i].Action); err != nil {
+	if _, err := runAction(ctx, fx, t, menu.Items[i].Action, io.Discard); err != nil {
 		return ExitFailure
 	}
 	return ExitOK
@@ -192,10 +215,10 @@ func runActionsPopup(ctx context.Context, env Env, args []string, pick menuPicke
 	if !ok {
 		return ExitOK
 	}
-	if _, p := githubActionText(item.Action, t.method); p != "" {
-		fmt.Fprintln(env.Stdout, p+"...")
+	if item.Progress != "" {
+		fmt.Fprintln(env.Stdout, item.Progress)
 	}
-	res, err := runAction(ctx, fx, t, item.Action)
+	res, err := runAction(ctx, fx, t, item.Action, env.Stdout)
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "bosun %s: %v\n", ActionsCommand, err)
 		return ExitFailure
@@ -205,6 +228,39 @@ func runActionsPopup(ctx context.Context, env Env, args []string, pick menuPicke
 			fmt.Fprintln(env.Stdout, res.message)
 		}
 		holdOpen(env)
+	}
+	return ExitOK
+}
+
+// runFittedActions is the act key's fitted popup. It runs each pick inside the
+// box and shows a failed task lookup there too, so nothing prints as plain
+// text over the agent's pane; a failure it showed exits zero, which skips
+// dispatch's plain hold.
+func runFittedActions(ctx context.Context, env Env, args []string, pick ActionsPicker, fx actionEffects) int {
+	lookup := env
+	var lookupErr strings.Builder
+	lookup.Stderr = &lookupErr
+	t, menu, code := loadActions(ctx, lookup, args, fx)
+	popup := ActionsPopup{Menu: menu, Fitted: true}
+	if code != ExitOK {
+		popup.Warning = oneLine(lookupErr.String())
+	} else {
+		popup.Run = func(item ActionItem) (string, error) {
+			var out strings.Builder
+			res, err := runAction(ctx, fx, t, item.Action, &out)
+			if err != nil {
+				return "", err
+			}
+			if !res.hold {
+				return "", nil
+			}
+			return strings.TrimSpace(res.message + "\n" + out.String()), nil
+		}
+	}
+	if _, _, err := pick(popup); err != nil {
+		fmt.Fprint(env.Stderr, lookupErr.String())
+		fmt.Fprintf(env.Stderr, "bosun %s: %v\n", ActionsCommand, err)
+		return ExitFailure
 	}
 	return ExitOK
 }
@@ -229,8 +285,14 @@ func newActionTask(f *task.File, cfg *config.Config) actionTask {
 func actionItems(actions []render.Action, method string) []ActionItem {
 	items := make([]ActionItem, len(actions))
 	for i, a := range actions {
-		confirm, _ := githubActionText(a, method)
-		items[i] = ActionItem{Action: a, Confirm: confirm}
+		confirm, progress := githubActionText(a, method)
+		if progress == "" && a.Kind == render.ActionOpen {
+			progress = "opening a PR"
+		}
+		if progress != "" {
+			progress += "..."
+		}
+		items[i] = ActionItem{Action: a, Confirm: confirm, Progress: progress}
 	}
 	return items
 }
@@ -250,7 +312,8 @@ func githubActionText(a render.Action, method string) (confirm, progress string)
 
 // runAction carries out a, typing prompts into the agent session, never the
 // shell. Only a commit prompt is sent; the rest wait for enter to be edited.
-func runAction(ctx context.Context, fx actionEffects, t actionTask, a render.Action) (actionResult, error) {
+// Opening a PR writes bosun pr's output to out.
+func runAction(ctx context.Context, fx actionEffects, t actionTask, a render.Action, out io.Writer) (actionResult, error) {
 	if text := actionPrompt(a, t.base, t.labeled); text != "" {
 		session := task.SessionName(t.slug)
 		ok, err := fx.typeText(ctx, session, text)
@@ -280,7 +343,7 @@ func runAction(ctx context.Context, fx actionEffects, t actionTask, a render.Act
 		fx.invalidate(dir, t.branch)
 		return actionResult{message: fmt.Sprintf("PR #%d in %s is ready for review", pr, a.Repo.Name), hold: true}, nil
 	case render.ActionOpen:
-		if err := fx.openPR(ctx, t.slug); err != nil {
+		if err := fx.openPR(ctx, t.slug, out); err != nil {
 			return actionResult{}, err
 		}
 		return actionResult{hold: true}, nil

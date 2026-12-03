@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,9 +54,10 @@ func (f *fakeActions) effects(bar prstatus.Bar) actionEffects {
 			f.readied = append(f.readied, dir+"|"+strconv.Itoa(number))
 			return f.ghErr
 		},
-		openPR: func(_ context.Context, slug string) error {
+		openPR: func(_ context.Context, slug string, out io.Writer) error {
 			f.opened = append(f.opened, slug)
-			return nil
+			fmt.Fprintln(out, "api: https://github.com/you/api/pull/50")
+			return f.ghErr
 		},
 		invalidate: func(worktree, branch string) {
 			f.invalidated = append(f.invalidated, worktree+"|"+branch)
@@ -249,6 +252,88 @@ func TestActionsOpensAPRForTheTask(t *testing.T) {
 	}
 	if len(fx.opened) != 1 || fx.opened[0] != "amber" {
 		t.Errorf("opened = %q, want amber", fx.opened)
+	}
+}
+
+// runPicked is a fitted picker that runs the first item of kind through the
+// popup's runner, recording what it returned.
+func runPicked(kind render.ActionKind, popup *ActionsPopup, message *string, err *error) ActionsPicker {
+	return func(p ActionsPopup) (ActionItem, bool, error) {
+		*popup = p
+		for _, it := range p.Menu.Items {
+			if it.Kind == kind && p.Run != nil {
+				*message, *err = p.Run(it)
+			}
+		}
+		return ActionItem{}, false, nil
+	}
+}
+
+// The fitted popup has no border, so each outcome shows in the box, never as
+// plain text over the agent's pane.
+func TestFittedActionsShowTheOutcomeInTheBox(t *testing.T) {
+	tests := []struct {
+		name    string
+		bar     prstatus.Bar
+		kind    render.ActionKind
+		ghErr   error
+		message string
+		err     string
+	}{
+		{"open PR shows bosun pr's link", prstatus.Bar{Repos: []prstatus.Repo{{Name: "api", Ahead: 1}}}, render.ActionOpen, nil,
+			"api: https://github.com/you/api/pull/50", ""},
+		{"merge shows what it did", prstatus.Bar{Repos: []prstatus.Repo{openRepo("api", gh.PR{Number: 49, MergeState: "CLEAN"})}}, render.ActionMerge, nil,
+			"merged PR #49 in api", ""},
+		{"prompt closes at once", prstatus.Bar{Repos: []prstatus.Repo{openRepo("api", gh.PR{Number: 49, Failed: 1})}}, render.ActionCI, nil,
+			"", ""},
+		{"failure shows its reason", prstatus.Bar{Repos: []prstatus.Repo{openRepo("api", gh.PR{Number: 49, MergeState: "CLEAN"})}}, render.ActionMerge, errors.New("head moved"),
+			"", "head moved"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env, stdout, stderr, _ := actionsEnv(t, gh.MergeSquash)
+			fx := &fakeActions{ghErr: tt.ghErr}
+			var popup ActionsPopup
+			var message string
+			var err error
+
+			if code := runFittedActions(context.Background(), env, []string{"amber"}, runPicked(tt.kind, &popup, &message, &err), fx.effects(tt.bar)); code != ExitOK {
+				t.Fatalf("exit = %d: %s", code, stderr)
+			}
+			if !popup.Fitted || popup.Run == nil {
+				t.Fatalf("popup = %+v, want fitted with a runner", popup)
+			}
+			gotErr := ""
+			if err != nil {
+				gotErr = err.Error()
+			}
+			if message != tt.message || gotErr != tt.err {
+				t.Errorf("run = %q, %q; want %q, %q", message, gotErr, tt.message, tt.err)
+			}
+			if stdout.Len()+stderr.Len() != 0 {
+				t.Errorf("printed outside the box: stdout %q, stderr %q", stdout, stderr)
+			}
+		})
+	}
+}
+
+// A task the fitted popup cannot find shows in the box, and exits zero so
+// dispatch adds no plain hold under it.
+func TestFittedActionsShowALookupFailureInTheBox(t *testing.T) {
+	env, stdout, stderr, _ := actionsEnv(t, gh.MergeSquash)
+	fx := &fakeActions{}
+	var popup ActionsPopup
+	var message string
+	var err error
+
+	if code := runFittedActions(context.Background(), env, []string{"nosuch"}, runPicked(render.ActionOpen, &popup, &message, &err), fx.effects(prstatus.Bar{})); code != ExitOK {
+		t.Fatalf("exit = %d", code)
+	}
+	if popup.Warning == "" || popup.Run != nil {
+		t.Errorf("popup = %+v, want the lookup failure and no runner", popup)
+	}
+	if stdout.Len()+stderr.Len() != 0 {
+		t.Errorf("printed outside the box: stdout %q, stderr %q", stdout, stderr)
 	}
 }
 
