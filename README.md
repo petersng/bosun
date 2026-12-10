@@ -4,6 +4,9 @@
 
 Bosun runs coding agents in parallel from the terminal. Each task gets its own git worktree in every repo it touches and its own pane on a private tmux server. A terminal dashboard lists every task's status live and previews whichever one is selected. Attaching to a task drops you straight into the agent's terminal; detaching drops you back into the dashboard. 
 
+This has been my daily driver for my professional development work for the last several months, so I have used it and iterated on it quite a bit. I'm always looking for feedback and contributions.
+
+
 ```
 bosun new myapp fix-timeout --prompt "fix the connection timeout in client.go"
 bosun            # dashboard: every task, live, with a preview
